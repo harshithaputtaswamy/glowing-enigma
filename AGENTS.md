@@ -54,8 +54,8 @@ worker/ (Redis Stream Consumer)   ──►             │                     
 See [docs/decision_log.md](./docs/decision_log.md) for full architectural rationale. Never break these rules:
 
 - **Atomic Deduplication & Immutable Events:** Deduplicate via `ON CONFLICT (event_id) DO NOTHING RETURNING id`; never `UPDATE` or `DELETE` committed `events` rows.
-- **Single-Transaction Row Locking:** Lock `calls` via `SELECT ... FOR UPDATE` inside the same transaction as the `events` insert before projecting state.
-- **Deterministic Ordering:** Fixed status rank (`initiated < ringing < in-progress < completed/failed`) always beats timestamps; break terminal ties by newer timestamp, then `failed > completed`; merge metadata rank-aware.
+- **Single-Transaction Row Locking:** Lock `calls` via `SELECT ... FOR UPDATE` inside the same transaction as the `events` insert before projecting state from `events`.
+- **Deterministic Ordering:** Fixed status rank (`initiated < ringing < in-progress < completed/failed`) always beats timestamps; break terminal ties by newer timestamp, then `failed > completed`; fold `events` in canonical order (`project_call_state`) so metadata merging is commutative across any arrival order.
 - **At-Least-Once Ack & DLQ:** Never `XACK` before Postgres `COMMIT`; route messages exceeding 4 deliveries to `calls:events:dlq` before acknowledging.
 
 ---

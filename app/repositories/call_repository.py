@@ -21,6 +21,14 @@ _CALL_COLUMNS = (
     CallModel.updated_at,
 )
 
+_EVENT_COLUMNS = (
+    EventModel.event_id,
+    EventModel.call_id,
+    EventModel.status,
+    EventModel.event_timestamp,
+    EventModel.call_metadata,
+)
+
 
 class PostgresCallRepository:
     """PostgreSQL persistence adapter implementing CallRepositoryProtocol."""
@@ -35,6 +43,22 @@ class PostgresCallRepository:
     async def get_for_update(self, call_id: str) -> CallState | None:
         """Fetch and row-lock projected call state inside the current transaction."""
         return await self._fetch_call_state(call_id, for_update=True)
+
+    async def list_events_for_call(self, call_id: str) -> list[WebhookEvent]:
+        """Fetch all recorded immutable events for call_id."""
+        stmt = (
+            select(*_EVENT_COLUMNS)
+            .where(EventModel.call_id == call_id)
+            .order_by(EventModel.event_timestamp.asc(), EventModel.id.asc())
+        )
+        try:
+            result = await self._session.execute(stmt)
+        except SQLAlchemyError as exc:
+            raise StorageUnavailableError(
+                "Failed to list events for call", call_id=call_id
+            ) from exc
+
+        return [_row_to_webhook_event(row) for row in result.all()]
 
     async def insert_event_if_new(self, event: WebhookEvent) -> bool:
         """Insert event atomically; return False when event_id already exists."""
@@ -140,4 +164,15 @@ def _row_to_call_state(row: Row[Any]) -> CallState:
         metadata=dict(row.call_metadata),
         created_at=row.created_at,
         updated_at=row.updated_at,
+    )
+
+
+def _row_to_webhook_event(row: Row[Any]) -> WebhookEvent:
+    """Convert an explicit event projection row into a domain WebhookEvent."""
+    return WebhookEvent(
+        event_id=row.event_id,
+        call_id=row.call_id,
+        status=CallStatus(row.status),
+        event_timestamp=row.event_timestamp,
+        metadata=dict(row.call_metadata),
     )

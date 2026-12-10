@@ -6,7 +6,7 @@ import pytest
 from app.domain.entities import CallState, WebhookEvent
 from app.domain.enums import CallStatus
 from app.domain.errors import InvalidEventDataError
-from app.domain.state_machine import resolve_next_state
+from app.domain.state_machine import project_call_state, resolve_next_state
 
 
 def _event(
@@ -176,3 +176,52 @@ def test_status_is_terminal_property() -> None:
     assert not CallStatus.IN_PROGRESS.is_terminal
     assert CallStatus.COMPLETED.is_terminal
     assert CallStatus.FAILED.is_terminal
+
+
+def test_resolve_next_state_rejects_mismatched_call_id() -> None:
+    """resolve_next_state rejects applying an event belonging to a different call_id."""
+    current = resolve_next_state(None, _event("evt_1", CallStatus.RINGING, 0))
+    mismatched = WebhookEvent(
+        event_id="evt_9",
+        call_id="call_other",
+        status=CallStatus.COMPLETED,
+        event_timestamp=datetime(2024, 1, 15, 10, 31, 0, tzinfo=UTC),
+    )
+
+    with pytest.raises(InvalidEventDataError) as exc_info:
+        resolve_next_state(current, mismatched)
+
+    assert exc_info.value.call_id == "call_other"
+    assert exc_info.value.event_id == "evt_9"
+
+
+def test_project_call_state_3_event_metadata_is_commutative() -> None:
+    """Higher-rank stale event metadata beats lower-rank stale metadata in every order."""
+    e1 = _event("evt_1", CallStatus.RINGING, 5, {"k": "from_ringing"})
+    e2 = _event("evt_2", CallStatus.IN_PROGRESS, 10, {"k": "from_in_progress"})
+    e3 = _event("evt_3", CallStatus.COMPLETED, 20, {"done": True})
+
+    projected = [project_call_state(list(perm)) for perm in itertools.permutations([e1, e2, e3])]
+    expected = projected[0]
+
+    assert expected.status == CallStatus.COMPLETED
+    assert expected.last_event_id == "evt_3"
+    assert expected.metadata == {"k": "from_in_progress", "done": True}
+    assert all(state == expected for state in projected)
+
+
+def test_project_call_state_rejects_empty_and_mismatched_call_ids() -> None:
+    """project_call_state enforces non-empty events belonging to one call_id."""
+    with pytest.raises(InvalidEventDataError):
+        project_call_state([])
+
+    evt_a = _event("evt_1", CallStatus.INITIATED, 0)
+    evt_b = WebhookEvent(
+        event_id="evt_2",
+        call_id="call_other",
+        status=CallStatus.COMPLETED,
+        event_timestamp=datetime(2024, 1, 15, 10, 31, 0, tzinfo=UTC),
+    )
+
+    with pytest.raises(InvalidEventDataError):
+        project_call_state([evt_a, evt_b])

@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 from app.domain.entities import WebhookEvent
 from app.domain.protocols import UnitOfWorkProtocol
-from app.domain.state_machine import resolve_next_state
+from app.domain.state_machine import project_call_state
 
 
 class EventProcessorService:
@@ -20,8 +20,9 @@ class EventProcessorService:
                 return False
 
             await uow.calls.ensure_call_row(event)
-            current = await uow.calls.get_for_update(event.call_id)
-            next_state = resolve_next_state(current, event)
+            await uow.calls.get_for_update(event.call_id)
+            events = await uow.calls.list_events_for_call(event.call_id)
+            next_state = project_call_state(events)
             await uow.calls.update_call(next_state)
             await uow.commit()
             return True

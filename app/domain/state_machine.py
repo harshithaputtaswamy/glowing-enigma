@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -8,15 +9,14 @@ from app.domain.errors import InvalidEventDataError
 
 def resolve_next_state(current: CallState | None, event: WebhookEvent) -> CallState:
     """Compute the deterministic next CallState given the current state and an event."""
-    normalized_ts = _normalize_utc(event.event_timestamp, event)
-    normalized_event = WebhookEvent(
-        event_id=event.event_id,
-        call_id=event.call_id,
-        status=event.status,
-        event_timestamp=normalized_ts,
-        metadata=dict(event.metadata),
-    )
+    if current is not None and event.call_id != current.call_id:
+        raise InvalidEventDataError(
+            "event.call_id does not match current.call_id",
+            call_id=event.call_id,
+            event_id=event.event_id,
+        )
 
+    normalized_event = _normalize_event(event)
     if current is None:
         return CallState(
             call_id=normalized_event.call_id,
@@ -56,6 +56,45 @@ def resolve_next_state(current: CallState | None, event: WebhookEvent) -> CallSt
         created_at=current.created_at,
         updated_at=current.updated_at,
     )
+
+
+def project_call_state(events: Sequence[WebhookEvent]) -> CallState:
+    """Deterministically project CallState from all events belonging to one call_id."""
+    if not events:
+        raise InvalidEventDataError("Cannot project call state from an empty event list")
+
+    target_call_id = events[0].call_id
+    normalized: list[WebhookEvent] = []
+    for evt in events:
+        if evt.call_id != target_call_id:
+            raise InvalidEventDataError(
+                "All events in project_call_state must share the same call_id",
+                call_id=evt.call_id,
+                event_id=evt.event_id,
+            )
+        normalized.append(_normalize_event(evt))
+
+    ordered = sorted(normalized, key=_event_sort_key)
+    state: CallState | None = None
+    for evt in ordered:
+        state = resolve_next_state(state, evt)
+    assert state is not None
+    return state
+
+
+def _normalize_event(event: WebhookEvent) -> WebhookEvent:
+    return WebhookEvent(
+        event_id=event.event_id,
+        call_id=event.call_id,
+        status=event.status,
+        event_timestamp=_normalize_utc(event.event_timestamp, event),
+        metadata=dict(event.metadata),
+    )
+
+
+def _event_sort_key(event: WebhookEvent) -> tuple[int, datetime, int, str]:
+    terminal_tie = 1 if event.status == CallStatus.FAILED else 0
+    return (event.status.rank, event.event_timestamp, terminal_tie, event.event_id)
 
 
 def _normalize_utc(timestamp: datetime, event: WebhookEvent) -> datetime:

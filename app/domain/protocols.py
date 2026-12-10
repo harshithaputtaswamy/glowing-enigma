@@ -34,6 +34,10 @@ class CallRepositoryProtocol(Protocol):
         """Fetch and row-lock the current projected call state."""
         ...
 
+    async def list_events_for_call(self, call_id: str) -> list[WebhookEvent]:
+        """Fetch all recorded events for call_id."""
+        ...
+
     async def update_call(self, state: CallState) -> None:
         """Persist updated projected call state."""
         ...

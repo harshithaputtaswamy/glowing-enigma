@@ -121,3 +121,36 @@ async def test_repository_wraps_sqlalchemy_error_with_correlation_context() -> N
 
     assert exc_info.value.call_id == "call_abc"
     assert exc_info.value.event_id == "evt_123"
+
+
+async def test_list_events_for_call_queries_explicit_columns_and_maps_events() -> None:
+    """list_events_for_call selects explicit columns and maps rows to WebhookEvent."""
+    ts = datetime(2024, 1, 15, 10, 30, 0, tzinfo=UTC)
+    row = SimpleNamespace(
+        event_id="evt_1",
+        call_id="call_abc",
+        status="ringing",
+        event_timestamp=ts,
+        call_metadata={"carrier": "twilio"},
+    )
+    result = MagicMock()
+    result.all.return_value = [row]
+    session = AsyncMock()
+    session.execute.return_value = result
+
+    repo = PostgresCallRepository(session)
+    events = await repo.list_events_for_call("call_abc")
+
+    assert events == [
+        WebhookEvent(
+            event_id="evt_1",
+            call_id="call_abc",
+            status=CallStatus.RINGING,
+            event_timestamp=ts,
+            metadata={"carrier": "twilio"},
+        ),
+    ]
+    compiled_sql = str(
+        session.execute.call_args.args[0].compile(dialect=postgresql.dialect()),
+    )
+    assert "SELECT *" not in compiled_sql
