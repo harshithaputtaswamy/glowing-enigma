@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol, Self
 
 from app.domain.entities import CallState, WebhookEvent
 
@@ -9,8 +9,10 @@ class StreamMessage:
     """Envelope representing a message read from a stream consumer group."""
 
     stream_id: str
-    event: WebhookEvent
+    event: WebhookEvent | None
     delivery_count: int = 1
+    raw_payload: str = ""
+    parse_error: str | None = None
 
 
 class CallRepositoryProtocol(Protocol):
@@ -38,6 +40,33 @@ class CallRepositoryProtocol(Protocol):
 
     async def ping(self) -> None:
         """Verify database connectivity."""
+        ...
+
+
+class UnitOfWorkProtocol(Protocol):
+    """Transaction boundary owning a CallRepository instance."""
+
+    calls: CallRepositoryProtocol
+
+    async def __aenter__(self) -> Self:
+        """Enter transaction scope."""
+        ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: Any,
+    ) -> None:
+        """Exit transaction scope, rolling back on failure."""
+        ...
+
+    async def commit(self) -> None:
+        """Commit the active transaction."""
+        ...
+
+    async def rollback(self) -> None:
+        """Roll back the active transaction."""
         ...
 
 
