@@ -176,6 +176,7 @@ The codebase follows a **4-layer architecture** with dependencies pointing stric
 - **No webhook authentication:** Incoming webhook requests are not yet verified with provider HMAC signatures.
 
 ### What We'd Do With More Time
-1. **Webhook signature verification & provider adapters:** Verify per-provider HMAC signatures (e.g., Twilio/Plivo) before enqueueing and normalize provider-specific payloads into the internal domain schema.
-2. **DLQ replay & observability:** Add a CLI/admin tool to inspect and replay `calls:events:dlq` entries, plus Prometheus metrics (queue lag, DLQ count, DB lock wait time) and OpenTelemetry tracing.
-3. **Scaling & retention:** Partition the append-only `events` table by time, enable Redis Stream trimming (`MAXLEN ~`), and horizontally scale stateless worker replicas.
+1. **Separate ingestion, query, and worker services:** Split `POST /webhooks/calls` into its own standalone ingestion service (talking only to Redis Streams with zero PostgreSQL pool dependency) separate from the query API and worker—allowing independent scaling and full fault isolation even if PostgreSQL saturates or worker replicas crash.
+2. **Webhook signature verification & provider adapters:** Verify per-provider HMAC signatures (e.g., Twilio/Plivo) before enqueueing and normalize provider-specific payloads into the internal domain schema.
+3. **DLQ replay & observability:** Add a CLI/admin tool to inspect and replay `calls:events:dlq` entries, plus Prometheus metrics (queue lag, DLQ count, DB lock wait time) and OpenTelemetry tracing.
+4. **Scaling & retention:** Partition the append-only `events` table by time, enable Redis Stream trimming (`MAXLEN ~`), and horizontally scale stateless worker replicas with unique consumer names.
